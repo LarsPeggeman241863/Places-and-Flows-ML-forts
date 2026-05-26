@@ -1,0 +1,10 @@
+numpy
+pandas 
+geopandas 
+matplotlib 
+scipy 
+shapely 
+PyQt6 
+rasterio 
+xgboost 
+scikit-learn

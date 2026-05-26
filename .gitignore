@@ -1,0 +1,15 @@
+# Python cache
+*.pyc
+*.pyo
+__pycache__/
+
+# Model/data files
+*.pkl
+*.pickle
+*.h5
+*.pt
+*.pth
+*.npy
+*.npz
+/app/api/__pycache__
+*.pyc
