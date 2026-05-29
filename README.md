@@ -1,82 +1,152 @@
 # Places & Flows — Landscape Arousal Inference Tool
 
 A simulation tool for predicting physiological arousal responses to landscape
-modifications at historical fort sites. Draw landcover changes directly onto a
-map, and see the predicted arousal impact along the walking path in real time.
+modifications at historical fort sites. Paint landcover changes directly onto a
+map and see the predicted arousal impact along the walking path in real time.
 
-Built as part of the Places & Flows applied research project at Breda University
-of Applied Sciences (BUas).
+Built as part of the Places & Flows applied research project at
+Breda University of Applied Sciences (BUas).
 
 ---
 
 ## What it does
 
-This tool allows you to load trained models and lets you ask **"what if?"** questions:
+This tool allows you to load trained models and ask **"what if?"** questions:
 
 - What happens to predicted arousal if this field becomes a forest?
-- Does adding a tree line along the path increase engagement?
-- How does elevating a berm change what's visible — and how does that affect arousal?
+- Does adding a water feature along the path increase engagement?
+- How does a raised berm change what is visible — and how does that affect arousal?
 
-You draw rectangular modification zones directly onto the landcover map. The tool
-intersects those zones with the real polygon geometry, rebuilds the spatial
-features (viewshed, distances, elevation context), and reruns the ensemble model
-to show the predicted change across the entire path.
+Paint circular brush strokes directly onto the landcover map. The tool intersects
+those strokes with the real polygon geometry, rebuilds spatial features (viewshed,
+distances, elevation context), and reruns the ensemble model to show the predicted
+change across the entire path.
 
 The output is a before/after heatmap of predicted phasic EDA Z-score along the
 path, with a Δ summary showing the mean arousal shift.
+
+> **Model note:** Predictions combine an empirical stacked ensemble trained on
+> real visitor physiological data with literature-informed monotonicity constraints
+> (Berlyne 1960; Kaplan 1995) and a theoretically-grounded correction layer.
+> This hybrid approach balances data-driven pattern recognition with established
+> environmental psychology theory.
 
 ---
 
 ## Forts
 
-| Fort | Status | CRS |
-|------|--------|-----|
-| **Lier** | ✅ Active | EPSG:31370 |
-| **Roovere** | ✅ Active | EPSG:28992 |
-| **Sabina** | ✅ Active | EPSG:28992 |
-| Leopold | ⚠️ Excluded | — |
-
-> **Leopold** was recorded within a fort, which made the gps data unusable
+| Fort    | Status        | CRS         | Notes                                      |
+|---------|---------------|-------------|--------------------------------------------|
+| Lier    | ✅ Active     | EPSG:31370  | Belgian Lambert 72                         |
+| Roovere | ✅ Active     | EPSG:28992  | Dutch RD New                               |
+| Sabina  | ✅ Active     | EPSG:28992  | Dutch RD New; building polygons incomplete |
+| Leopold | ⚠️ Excluded  | —           | GPS recorded inside fort; data unusable    |
 
 ---
 
 ## Project structure
 
 ```
-Places_and_Flows_Fort/
-│   app.py                          ← main application, run this
-│   requirements.txt
+Places_and_flows_fort/
 │   README.md
+│   requirements.txt
 │
-├───cache/                          
-│       spatial_db_Lier.pkl
-│       spatial_db_Roovere.pkl
-│       spatial_db_Sabina.pkl
-│       v10_1_features_test_Lier.pkl
-│       v10_1_features_test_Roovere.pkl
-│       v10_1_features_test_Sabina.pkl
-│       v10_1_df_test_smoothed.pkl
+├── app/                            ← live application
+│   ├── frontend/
+│   │   ├── main.py                 ← entry point, run this
+│   │   ├── app_window.py           ← main Qt window and UI logic
+│   │   ├── panels.py               ← prediction heatmap panels
+│   │   ├── config.py               ← paths, fort definitions, constants
+│   │   └── theme.py                ← dark theme colours and styles
+│   │
+│   ├── api/                        ← boundary layer (frontend talks only to this)
+│   │   ├── __init__.py
+│   │   ├── fort_service.py         ← data loading, caching, baseline precompute
+│   │   └── inference_service.py    ← orchestrates inference + literature correction
+│   │
+│   ├── inference/                  ← spatial computation (no Qt, no files)
+│   │   ├── __init__.py
+│   │   ├── viewshed.py             ← elevation lookup, line-of-sight raycast
+│   │   ├── overlay.py              ← polygon splitting, spatial DB rebuild
+│   │   ├── predict.py              ← stacked ensemble prediction, InferenceWorker
+│   │   └── parallel.py             ← joblib parallel feature extraction
+│   │
+│   └── feature_engineering/        ← runtime feature extraction
+│       ├── __init__.py
+│       └── load_features.py        ← extract_features, extract_batch
 │
-├───models_v10_1/                   ←
-│       ensemble_Lier.pkl
-│       ensemble_Roovere.pkl
-│       ensemble_Sabina.pkl
+├── pipeline/                       ← offline preprocessing and training (run once)
+│   ├── run_preprocessing.py        ← Stage 1 entry point
+│   ├── run_training.py             ← Stage 2 entry point
+│   ├── config.py                   ← pipeline paths and parameters
+│   ├── preprocessing/
+│   │   ├── spatial_db.py           ← build KD-tree spatial databases
+│   │   ├── physio_loader.py        ← load and assign GPS + SCR data
+│   │   ├── grid_builder.py         ← interpolated train/test grid construction
+│   │   ├── visualisation.py        ← EDA heatmap and split plots
+│   │   └── cache_export.py         ← write cache files for training pipeline
+│   └── training/
+│       ├── viewshed.py             ← LOS computation for training
+│       ├── feature_extraction.py   ← full feature set + literature weights
+│       ├── ensemble.py             ← stacked ensemble + monotonicity constraints
+│       ├── importance.py           ← XGBoost gain importance report
+│       └── sanity_checks.py        ← landscape modification response validation
+│
+├── data/
+│   ├── cache/                      ← generated by pipeline (do not edit)
+│   │   ├── spatial_db_{fort}.pkl
+│   │   ├── grid_train_{fort}.pkl
+│   │   ├── grid_test_{fort}.pkl
+│   │   ├── v10_features_train_{fort}.pkl
+│   │   ├── v10_features_test_{fort}.pkl
+│   │   └── v10_df_test_smoothed.pkl
+│   └── raw/
+│       ├── Geojson-data/           ← landcover + elevation + geomorphon GeoJSONs
+│       └── Skin-conductance-data/  ← raw GPS + SCR CSVs
+│
+├── models/                         ← generated by training pipeline
+│       ensemble_{fort}.pkl
 │       feature_cols.pkl
 │       results.pkl
+│       sanity_checks.pkl
 │
-└───Landcover+Elevation+Geomorphon/ 
-        Lier_landcover_elevation_geomorphon.geojson
-        Sabina_landcover_elevation_geomorphon.geojson
-        Leopold_landcover_elevation_geomorphon.geojson  ← unused for now
-        README.pdf                                      ← geojson field documentation
+├── notebooks/                      ← exploratory work
+└── outputs/
+    └── eda_outputs/
+        ├── Lier/
+        ├── Roovere/
+        └── Sabina/
 ```
+
+---
+
+## ⚠️ First-time setup — models not included
+
+Model files are too large for GitHub and are not included in this repository.
+You must run the full pipeline before the app will start.
+
+```bash
+# Step 1 — build spatial databases and grids from raw data (~10-30 min)
+cd pipeline
+python run_preprocessing.py
+
+# Step 2 — extract features and train models (~30-90 min depending on hardware)
+python run_training.py
+```
+
+This writes to `data/cache/` and `models/`.  Once complete, the app will load
+normally.  You only need to do this once — subsequent app launches use the
+cached models.
+
+> **Raw data required:** `data/raw/Geojson-data/` and
+> `data/raw/Skin-conductance-data/` must be present.
+> These are not included in the repository due to size, contact me at 241863@buas.nl or lasse.peggeman@gmail.com for the data.
 
 ---
 
 ## Setup
 
-**Python 3.10 or 3.11 recommended.** Python 3.12 has known compatibility issues
-with some geospatial dependencies.
+**Python 3.9–3.11 recommended.**
 
 ```bash
 pip install -r requirements.txt
@@ -95,24 +165,27 @@ PyQt6
 rasterio
 xgboost
 scikit-learn
+joblib
 ```
 
-> **Linux users:** PyQt6 may require `libxcb` system packages. If the app fails
-> to open, run:
+> **Linux users:** PyQt6 may require `libxcb` system packages:
 > ```bash
-> sudo apt install libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0
+> sudo apt install libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
+>   libxcb-keysyms1 libxcb-randr0 libxcb-cursor0
 > ```
 
 ---
 
-## Running
+## Running the app
 
 ```bash
-python app.py
+cd app
+python frontend/main.py
 ```
 
-The app will load all models and data on startup (this takes 10–30 seconds
-depending on hardware), then open the interface.
+Models and data load on startup (10–30 seconds depending on hardware).
+The other two forts precompute their baselines in the background while
+you work on the first — switching between forts is near-instant after that.
 
 ---
 
@@ -120,51 +193,108 @@ depending on hardware), then open the interface.
 
 The interface has three panels:
 
-| Panel | Description |
-|-------|-------------|
-| **Left** | Landcover map — this is where you draw modifications |
-| **Centre** | Baseline arousal heatmap (path predictions without any changes) |
-| **Right** | Modified arousal heatmap (updates after you hit Apply) |
+| Panel      | Description                                               |
+|------------|-----------------------------------------------------------|
+| **Left**   | Landcover map — paint modifications here                  |
+| **Middle** | Baseline arousal heatmap (path predictions, no changes)   |
+| **Right**  | Modified arousal heatmap (updates after Apply)            |
 
 ### Workflow
+(substep, but important, wait for everything to load first)
+1. **Select a fort** from the dropdown
+2. **Select a landcover type** from the radio buttons (Forest, Water, Buildings, etc.)
+3. **Set brush size** — radius in metres of each paint stroke
+4. **Set elevation offset** if you want to simulate raised or lowered terrain
+   (`0 m` = flat, `+5 m` = berm or tree line, `−3 m` = excavation or pond)
+5. **Paint on the map** by clicking and dragging
+6. **Repeat** steps 2–5 to stack multiple modifications
+7. **Press Apply** — the tool intersects your strokes with the real polygon geometry,
+   recomputes spatial features for all affected path cells, applies the
+   literature-informed correction layer, and updates the right panel
+8. **Press Clear All** to reset to baseline
 
-1. **Select a fort** from the dropdown at the top of the sidebar
-2. **Select a landcover type** from the radio buttons (e.g. Forest, Water, Grass)
-3. **Set an elevation offset** if you want to simulate raised or lowered terrain
-   (0 m = flat, +5 m = berm or tree line, −3 m = excavation or pond)
-4. **Draw a box** on the left panel by clicking and dragging
-5. **Repeat** steps 2–4 to stack multiple modifications
-6. **Press Apply** — the tool intersects your boxes with the real polygon geometry,
-   recomputes spatial features for all affected path cells, and updates the right panel
-7. **Press Clear All** to reset to baseline and start over
-
-The Δ value in the title of the right panel shows the mean arousal shift across
-the entire path. A positive Δ means the modification is predicted to increase
-arousal; negative means a calmer experience.
+The **Δ value** in the modified panel title shows the mean arousal shift across
+the entire path. Positive Δ = predicted increase in arousal; negative = calmer.
 
 ---
 
 ## How arousal is modelled
 
-Arousal is predicted as a **phasic EDA Z-score** — the normalised skin conductance
-response stripped of tonic baseline, smoothed spatially across nearby path points.
+### Data
 
-The model is a **stacked ensemble**: XGBoost + Random Forest + Gradient Boosting,
-with a linear meta-learner on top. It was trained on spatially matched arousal
-measurements from the Lier and Sabina walking experiments.
+Arousal is predicted as a **phasic EDA Z-score** — normalised skin conductance
+response, stripped of tonic baseline and spatially smoothed across nearby path
+points. Measured at 64 Hz during real visitor walks at three forts.
 
-Features fall into four groups:
+### Model architecture
 
-- **Local landcover** — what type of land the participant is standing on
-- **Distance features** — proximity to water, forest, buildings, etc.
-- **Viewshed features** — what is actually *visible* from each point, computed
-  using a hybrid method:
-  - Within 50 m: full experiential zone (everything assumed visible)
-  - 50–200 m: line-of-sight check with terrain occlusion
-- **Composite features** — enclosure, vista, nature ratio, forest immersion, etc.
+A **stacked ensemble** of three base learners:
+- XGBoost (with literature-informed monotonicity constraints)
+- Random Forest
+- Gradient Boosting
 
-When you draw a modification box, the tool splits the underlying polygons at the
-box boundary, reassigns landcover and elevation inside, and recomputes all
-viewshed and distance features for every path cell within 200 m of the change.
+Combined by a Ridge regression meta-learner. One model per fort — cross-fort
+transfer learning was tested and rejected due to fundamentally different
+feature-to-arousal mappings per site.
+
+### Feature groups
+
+| Group | Examples |
+|-------|---------|
+| Local landcover | One-hot flags for the polygon the visitor is standing on |
+| Elevation context | Position relative to local neighbourhood (valley → ridge) |
+| Distance features | Proximity to water, forest, buildings — raw, inverse, log |
+| Viewshed (50 m) | Experiential zone — all polygons assumed visible |
+| Viewshed (100/200 m) | Line-of-sight filtered using terrain elevation |
+| Composite indices | Enclosure, vista quality, water prominence, forest immersion |
+| Time-of-day | Circular sin/cos encoding of hour (circadian arousal rhythm) |
+| Weather | Temperature, humidity, wind, precipitation × landscape interactions |
+
+> **Note:** Solar radiation is excluded — it proxies time-of-day rather than
+> genuine landscape light and introduces a confound with visitor behaviour patterns.
+
+### Literature-informed corrections
+
+Post-prediction corrections encode established environmental psychology theory
+where training data is sparse:
+
+| Feature direction | Basis |
+|-------------------|-------|
+| Buildings → ↑ arousal | Ulrich (1983): incongruity/salience in natural settings |
+| Complexity/diversity → ↑ arousal | Berlyne (1960, 1971): collative variables framework |
+| Water → ↓ arousal | Kaplan (1995): attention restoration theory |
+| Openness → ↓ arousal | Restorative environments reduce sympathetic activation |
 
 ---
+
+## Pipeline (offline, run once)
+
+The preprocessing and training pipelines are in `pipeline/` and are independent
+of the live app.
+
+```bash
+# Stage 1: build spatial databases and grid cells from raw data
+cd pipeline
+python run_preprocessing.py
+
+# Stage 2: extract features, train models, run sanity checks
+python run_training.py
+```
+
+Outputs are written to `data/cache/` and `models/`.
+The app reads from those directories — rerun the pipeline to retrain.
+
+---
+
+## Known limitations
+
+- **Sabina building polygons** are incomplete in the source GeoJSON — the
+  historic bunker structures are absent, which suppresses building-related
+  features for that site.
+- **Cross-fort generalisation** fails — each fort has a unique arousal
+  mechanism. Per-fort models are the validated deployment approach.
+- **Painted elevation offsets** affect landcover features but do not update
+  the terrain raster used for line-of-sight computation.
+- **R²(raw)** against original per-cell labels is 0.10–0.23 depending on fort.
+  The smoothed R² (0.41–0.67) reflects spatial autocorrelation in the
+  interpolated training data and should not be used as the primary accuracy claim.
